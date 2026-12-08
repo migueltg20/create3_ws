@@ -1,0 +1,74 @@
+<?xml version="1.0"?>
+<robot name="create3" xmlns:xacro="http://ros.org/wiki/xacro">
+  <xacro:arg name="control_params_override" default="$(find mi_create3)/config/diffdrive_no_tf.yaml"/>
+  <xacro:include filename="$(find irobot_create_description)/urdf/create3.urdf.xacro"/>
+  <xacro:arg name="namespace" default=""/>
+
+  <link name="camera_link">
+    <visual><geometry><box size="0.025 0.09 0.025"/></geometry></visual>
+    <collision><geometry><box size="0.025 0.09 0.025"/></geometry></collision>
+    <inertial>
+      <mass value="0.07"/>
+      <inertia ixx="1e-4" iyy="1e-4" izz="1e-4" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <xacro:property name="mast_length" value="0.15"/>
+  <xacro:property name="mast_radius" value="0.01"/>
+
+  <link name="camera_mast">
+    <visual>
+      <origin xyz="0 0 ${mast_length/2}" rpy="0 0 0"/>
+      <geometry><cylinder radius="${mast_radius}" length="${mast_length}"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${mast_length/2}" rpy="0 0 0"/>
+      <geometry><cylinder radius="${mast_radius}" length="${mast_length}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 ${mast_length/2}" rpy="0 0 0"/>
+      <mass value="0.05"/>
+      <inertia ixx="1e-4" iyy="1e-4" izz="1e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <!-- Base del palo sobre la tapa del Create 3 (ajusta x,z a tu montaje) -->
+  <joint name="camera_mast_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_mast"/>
+    <origin xyz="0.10 0 0.09" rpy="0 0 0"/>
+  </joint>
+
+  <joint name="camera_joint" type="fixed">
+    <parent link="camera_mast"/>
+    <child link="camera_link"/>
+    <origin xyz="0 0 ${mast_length + 0.0125}" rpy="0 0 0"/>  <!-- encima del palo, mirando a +X -->
+  </joint>
+
+  <!-- Frame óptico (convención ROS - Z adelante, X derecha, Y abajo) -->
+  <link name="camera_depth_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_depth_optical_frame"/>
+    <origin xyz="0 0 0" rpy="-1.5708 0 -1.5708"/>
+  </joint>
+
+  <gazebo reference="camera_link">
+    <sensor name="realsense_d435" type="depth">
+      <always_on>true</always_on>
+      <update_rate>10</update_rate>
+      <camera>
+        <horizontal_fov>1.02</horizontal_fov>  <!-- ~58.4° de FOV de profundidad -->
+        <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+        <clip><near>0.2</near><far>10.0</far></clip>
+      </camera>
+      <plugin name="camera_plugin" filename="libgazebo_ros_camera.so">
+        <ros><namespace>$(arg namespace)</namespace></ros>
+        <camera_name>camera</camera_name>
+        <frame_name>camera_depth_optical_frame</frame_name>
+        <min_depth>0.2</min_depth>
+        <max_depth>10.0</max_depth>
+      </plugin>
+    </sensor>
+  </gazebo>
+</robot>

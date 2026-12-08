@@ -1,0 +1,130 @@
+Guía para ejecutar ROS 2 para iRobot Create 3 usando WSL2.
+
+1) Instalar WSL
+
+Instala WSL en Windows PowerShell en modo admin:
+    wsl --install -d Ubuntu-22.04
+
+Te pedirá establecer un usuario y contraseña.
+
+Si se queda pillado reinicia el PC.
+
+Accede a la ventana de comandos de WSL con:
+    wsl -d Ubuntu-22.04
+
+
+¡¡A partir de ahora todo se ejecutará en ventanas de comandos de WSL!!
+MÁS ADELANTE CREARÉ VARIOS .ps1 PARA EJECUTARLO TODO MÁS FÁCILMENTE*
+*Los .ps1 son como los .bat pero de Windows Powershell, para ejecutarlo: 'Clik derecho' + 'Ejecutar con PowerShell'
+
+
+2) Configurar el modo de red
+
+Edita el archivo "C:\Users\migue\.wslconfig" y añade o modifica el siguiente parámetro así: 'networkingMode=mirrored'
+
+Tendría que quedar una cosa así:
+[wsl2]
+networkingMode=mirrored
+memory=8GB
+processors=8
+swap=2GB
+
+Esto permitirá que si conectamos nuestro PC a un WiFi, la máquina virtual de Ubuntu de WSL tenga la misma IP que Windows.
+
+
+4) Copiar el workspace del contenedor a una carpeta de Windows para compartir la carpeta
+
+En otra ventana de PowerShell, copia el contenido de `/root/create3_ws` al host:
+
+docker cp "amazing_agnesi:/root/create3_ws/." "C:\Users\migue\Desktop\Escritorio\Máster\Proyectos de robótica\create3_ws"
+
+- Sustituye `amazing_agnesi` por el nombre real de tu contenedor.
+- Usa comillas porque la ruta tiene espacios/tildes.
+
+Puedes obtener el nombre del contenedor con:
+
+docker ps
+
+5) Salir y volver a abrir montando la carpeta compartida
+
+Sal del contenedor (`exit`) y vuelve a abrirlo montando la carpeta de Windows:
+
+docker run -it --name create3-dev --privileged \
+  --device /dev/dxg \
+  -e DISPLAY=$DISPLAY \
+  -e WAYLAND_DISPLAY=$WAYLAND_DISPLAY \
+  -e XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR \
+  -e PULSE_SERVER=$PULSE_SERVER \
+  -e LD_LIBRARY_PATH=/usr/lib/wsl/lib \
+  -e GALLIUM_DRIVER=d3d12 \
+  -e MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA \
+  -v /tmp/.X11-unix:/tmp/.X11-unix \
+  -v /mnt/wslg:/mnt/wslg \
+  -v /usr/lib/wsl:/usr/lib/wsl \
+  -v "/mnt/c/Users/migue/Desktop/Escritorio/Máster/Proyectos de robótica/create3_ws:/root/create3_ws" \
+  irobotedu/create3-humble
+
+A partir de aquí, todo lo que guardes en `/root/create3_ws` se persistirá en Windows.
+
+6) Abrir una segunda terminal en el mismo contenedor
+    docker exec -it create3-dev bash
+
+7) Arrancar de nuevo el contenedor después de haber salido en todas las terminales
+    docker start -ai create3-dev
+
+8) Para tener listo el entorno de Ubuntu + ROS2, en el contenedor:
+    echo "source /opt/ros/humble/setup.bash" >> ~/.bashrc
+    echo "export RMW_IMPLEMENTATION=rmw_fastrtps_cpp" >> ~/.bashrc
+    source ~/.bashrc
+
+    Esto solo hay que hacerlo una vez, no cada vez que abramos el contenedor.
+
+9) Construir la simulación
+    cd ~/create3_ws
+    sudo apt-get update
+    rosdep install --from-path src -yi
+
+    export IGNITION_VERSION=fortress
+    colcon build --symlink-install
+    source install/local_setup.bash
+
+    Si te falla algo pregunta a la IA (a mí me lo solucionó rápido)
+
+11) Usar la simulación de la casa
+    cd ~/create3_ws/src
+    vcs import ~/create3_ws/src/ < ~/create3_ws/src/create3_sim/irobot_create_gazebo/demo.repos
+    
+    (aquí puede que de algún fallo, pregunta a la IA)
+
+    cd ~/create3_ws
+    colcon build --symlink-install
+
+    Si se queda pillado con el comando anterior, probablemente tengas que reiniciar el PC entero. Después, prueba con esto aunque tarde mucho:
+    colcon build --executor sequential --parallel-workers 1
+
+    source install/local_setup.bash
+    ros2 launch irobot_create_gazebo_bringup create3_gazebo_aws_small.launch.py
+
+    En otra ventana de comandos ya se podría usar ROS2 para ver los topics y lo que sea.
+
+12) Modoficar simulación y mapa
+    - Crear "create3_realsense.urdf.xacro"
+    -  Modificar robot_description.launch.py en "\create3_ws\src\create3_sim\irobot_create_common\irobot_create_common_bringup\launch\robot_description.launch.py"
+       tal y como lo tengo yo
+    - Crear en tu paquete "mapear.launch.py"
+
+    colcon build
+      Te dará errores porque faltan dependencias que instalar (pregunta a la IA)
+
+    source install/setup.bash
+    ros2 launch mi_create3 create3_realsense_mapping.launch.py
+
+x) Ejecutar el servidor Fast DDS en el contenedor y conectar el Create3
+    fastdds discovery -i 0 -l 10.223.142.181 -p 11811
+    Nota: esta es la IP del WiFi de mi móvil en mi PC, para cada PC y cada WiFi será distinto.
+
+    En la configuración de la app en el webserver del robot:
+    - ROS2 namespace --> creo que puede quedarse vacío, es solo si usas varios robots
+    - RMW_IMPLEMENTATION --> rmw_fastrtps_cpp
+    - Enable Fast DDS discovery server --> activado
+    - IP y puerto --> mismos que en el comando de antes
